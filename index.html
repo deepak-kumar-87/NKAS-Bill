@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tax Invoice Generator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* ═══════════════════════  BASE  ═══════════════════════ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: Arial, sans-serif; background: #e8eaf0; min-height: 100vh; }
+
+/* ═══════════════════════  UPLOAD UI  ═══════════════════ */
+#upload-ui {
+  display: flex; flex-direction: column; align-items: center;
+  justify-content: center; min-height: 100vh; padding: 40px 20px;
+}
+.upload-card {
+  background: #fff; border-radius: 16px; box-shadow: 0 4px 32px rgba(0,0,0,.12);
+  padding: 48px 40px; max-width: 480px; width: 100%; text-align: center;
+}
+.upload-card h1 { font-size: 22px; font-weight: 700; color: #1a1a2e; margin-bottom: 8px; }
+.upload-card p  { color: #6b7280; font-size: 14px; margin-bottom: 32px; }
+.upload-zone {
+  border: 2px dashed #c7d2fe; border-radius: 12px; padding: 36px 20px;
+  background: #f8f9ff; cursor: pointer; transition: all .2s; margin-bottom: 24px;
+}
+.upload-zone:hover { border-color: #4f46e5; background: #eef2ff; }
+.upload-zone .uz-title { font-size: 15px; font-weight: 600; color: #374151; margin-bottom: 4px; margin-top: 12px; }
+.upload-zone .uz-sub   { font-size: 12px; color: #9ca3af; }
+#fileInput { display: none; }
+.file-badge {
+  display: none; align-items: center; gap: 10px; background: #f0fdf4;
+  border: 1px solid #bbf7d0; border-radius: 8px; padding: 10px 16px;
+  margin-bottom: 20px; font-size: 13px; color: #166534;
+}
+.file-badge.show { display: flex; }
+.btn-gen {
+  background: linear-gradient(135deg,#4f46e5,#7c3aed); color: #fff; border: none;
+  border-radius: 10px; padding: 14px 40px; font-size: 15px; font-weight: 600;
+  cursor: pointer; width: 100%; display: none; transition: opacity .2s;
+}
+.btn-gen.show { display: block; }
+.btn-gen:hover { opacity: .9; }
+#err-msg { color: #dc2626; font-size: 13px; margin-top: 12px; display: none; }
+
+/* ═══════════════════════  OUTPUT UI  ═══════════════════ */
+#output-ui { display: none; }
+.top-bar {
+  background: #fff; border-bottom: 1px solid #e5e7eb; padding: 12px 28px;
+  display: flex; align-items: center; justify-content: space-between;
+  position: sticky; top: 0; z-index: 200; box-shadow: 0 1px 6px rgba(0,0,0,.07);
+}
+.top-bar h2 { font-size: 15px; font-weight: 700; color: #1a1a2e; }
+.top-bar-btns { display: flex; gap: 10px; }
+.btn-tb {
+  border-radius: 8px; padding: 9px 20px; font-size: 13px;
+  font-weight: 600; cursor: pointer; border: none; transition: opacity .2s;
+}
+.btn-back  { background: #f3f4f6; color: #374151; border: 1px solid #e5e7eb; }
+.btn-print { background: linear-gradient(135deg,#4f46e5,#7c3aed); color: #fff; }
+.btn-tb:hover { opacity: .85; }
+.pages-wrap { padding: 32px; display: flex; flex-direction: column; align-items: center; }
+
+/* ═══════════════════════  INVOICE PAGE (A4)  ══════════ */
+.inv-page {
+  width: 210mm; min-height: 297mm;
+  background: #fff; box-shadow: 0 4px 24px rgba(0,0,0,.15);
+  margin-bottom: 32px; padding: 7mm 7mm 7mm 7mm;
+  font-family: Arial, sans-serif; font-size: 8pt; color: #000; position: relative;
+}
+.inv-page:last-child { margin-bottom: 0; }
+
+/* ── Outer wrapper table ── */
+.inv-tbl {
+  width: 100%; border-collapse: collapse;
+  border: 1.5px solid #000;
+}
+.inv-tbl td, .inv-tbl th {
+  border: 1px solid #000; padding: 3px 5px; vertical-align: top;
+}
+
+/* ── Title / Name ── */
+.td-title {
+  text-align: center; font-size: 13pt; font-weight: bold;
+  padding: 5px 4px; letter-spacing: 1px;
+}
+.td-vname {
+  text-align: center; font-size: 11pt; font-weight: bold; padding: 4px;
+}
+.td-vaddr { font-size: 8pt; line-height: 1.5; }
+.td-invno-lbl { font-weight: bold; font-size: 7.5pt; }
+.td-invno-val { font-size: 9pt; font-weight: bold; }
+
+/* ── Meta labels ── */
+.lbl { font-weight: bold; font-size: 7.5pt; white-space: nowrap; }
+.val { font-size: 8pt; }
+
+/* ── Section headers ── */
+.sec-hdr { font-weight: bold; font-size: 8.5pt; margin-bottom: 3px; }
+
+/* ── Inner items table ── */
+.items-tbl { width: 100%; border-collapse: collapse; }
+.items-tbl th {
+  border: 1px solid #000; background: #fff; font-weight: bold;
+  text-align: center; padding: 3px 4px; font-size: 7.5pt; vertical-align: middle;
+}
+.items-tbl td {
+  border: 1px solid #000; padding: 3px 4px; font-size: 8pt; vertical-align: top;
+}
+.items-tbl .r { text-align: right; }
+.items-tbl .c { text-align: center; }
+
+/* ── Tax summary table ── */
+.tax-tbl { width: 100%; border-collapse: collapse; font-size: 7.5pt; }
+.tax-tbl th, .tax-tbl td {
+  border: 1px solid #000; padding: 3px 5px; text-align: center;
+}
+.tax-tbl .r { text-align: right; }
+
+/* ── Amount words ── */
+.amt-words { font-style: italic; font-size: 8pt; }
+.b { font-weight: bold; }
+
+/* ── Computer generated footer ── */
+.cgi-row td {
+  text-align: center; font-size: 7.5pt;
+  font-style: italic; padding: 3px 4px;
+}
+
+/* ══════════════════════════  PRINT  ══════════════════════ */
+@page { size: A4 portrait; margin: 0; }
+
+@media print {
+  * { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+  html, body { width: 210mm; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  #upload-ui, .top-bar { display: none !important; }
+  #output-ui { display: block !important; }
+  .pages-wrap { padding: 0 !important; margin: 0 !important; display: block !important; }
+  .inv-page {
+    width: 210mm !important; min-height: 297mm !important; height: 297mm !important;
+    padding: 7mm !important; margin: 0 !important; box-shadow: none !important;
+    page-break-after: always !important; break-after: page !important;
+    overflow: hidden !important;
+  }
+  .inv-page:last-child { page-break-after: auto !important; break-after: auto !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- ═════════════════  UPLOAD UI  ═════════════════ -->
+<div id="upload-ui">
+  <div class="upload-card">
+    <h1>🧾 Tax Invoice Generator</h1>
+    <p>Upload your Excel file — invoices will be generated matching the Tally format</p>
+    <div class="upload-zone" onclick="document.getElementById('fileInput').click()">
+      <svg width="44" height="44" fill="none" viewBox="0 0 48 48">
+        <rect width="48" height="48" rx="12" fill="#eef2ff"/>
+        <path d="M24 14v16M17 21l7-7 7 7" stroke="#4f46e5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M14 34h20" stroke="#4f46e5" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <div class="uz-title">Click to upload Excel file</div>
+      <div class="uz-sub">.xlsx or .xls supported</div>
+    </div>
+    <input type="file" id="fileInput" accept=".xlsx,.xls" onchange="handleFile(event)">
+    <div class="file-badge" id="fileBadge"><span>✅</span><span id="fileName"></span></div>
+    <button class="btn-gen" id="btnGen" onclick="generateInvoices()">Generate Invoices</button>
+    <div id="err-msg"></div>
+  </div>
+</div>
+
+<!-- ═════════════════  OUTPUT UI  ═════════════════ -->
+<div id="output-ui">
+  <div class="top-bar">
+    <h2 id="invCount">0 Invoices Generated</h2>
+    <div class="top-bar-btns">
+      <button class="btn-tb btn-back"  onclick="goBack()">← Upload Another</button>
+      <button class="btn-tb btn-print" onclick="window.print()">🖨️ Print / Save as PDF</button>
+    </div>
+  </div>
+  <div class="pages-wrap" id="pagesWrap"></div>
+</div>
+
+<script>
+/* ══════════════  GLOBALS  ══════════════ */
+let xlData = null;
+
+/* drag-drop */
+const zone = document.querySelector('.upload-zone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.style.borderColor='#4f46e5'; });
+zone.addEventListener('dragleave', ()=> zone.style.borderColor='#c7d2fe');
+zone.addEventListener('drop', e => { e.preventDefault(); zone.style.borderColor='#c7d2fe'; if(e.dataTransfer.files[0]) processFile(e.dataTransfer.files[0]); });
+
+function handleFile(ev){ if(ev.target.files[0]) processFile(ev.target.files[0]); }
+
+function processFile(file){
+  const errEl = document.getElementById('err-msg');
+  errEl.style.display = 'none';
+  const reader = new FileReader();
+  reader.onload = e => {
+    try {
+      const wb   = XLSX.read(e.target.result, { type:'binary', cellDates:true });
+      const ws   = wb.Sheets[wb.SheetNames[0]];
+      const raw  = XLSX.utils.sheet_to_json(ws, { defval:'' });
+      if(!raw.length) throw new Error('No data rows found.');
+      xlData = raw.map(row => {
+        const clean = {};
+        Object.keys(row).forEach(k => { clean[k.trim()] = row[k]; });
+        return clean;
+      });
+      document.getElementById('fileName').textContent = file.name;
+      document.getElementById('fileBadge').classList.add('show');
+      document.getElementById('btnGen').classList.add('show');
+    } catch(err){
+      errEl.textContent = 'Error: ' + err.message;
+      errEl.style.display = 'block';
+    }
+  };
+  reader.readAsBinaryString(file);
+}
+
+/* ══════════════  HELPERS  ══════════════ */
+function esc(s){
+  return String(s||'')
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function nl2br(s){ return esc(String(s||'')).replace(/\\n|\n/g,'<br>'); }
+
+function fmtDate(v){
+  if(!v) return '';
+  if(v instanceof Date){
+    return `${String(v.getDate()).padStart(2,'0')}-${String(v.getMonth()+1).padStart(2,'0')}-${v.getFullYear()}`;
+  }
+  return String(v);
+}
+
+/* ── FORMAT AMOUNT: rounded whole number, Indian comma style ── */
+function fmtAmt(n){
+  if(n===''||n==null) return '';
+  const x = parseFloat(n);
+  if(isNaN(x)) return String(n);
+  const rounded = Math.round(x);
+  return rounded.toLocaleString('en-IN');
+}
+
+function fmtNum(n){
+  if(n===''||n==null) return '';
+  const x = parseFloat(n);
+  if(isNaN(x)) return String(n);
+  return x%1===0 ? String(x) : x.toFixed(2);
+}
+function isZero(v){
+  const s = String(v||'').trim();
+  if(!s) return true;
+  const n = parseFloat(s);
+  // return !isNaN(n) && n===0;
+}
+
+/* number → words (Indian style) */
+const _ones=['','One','Two','Three','Four','Five','Six','Seven','Eight','Nine',
+  'Ten','Eleven','Twelve','Thirteen','Fourteen','Fifteen','Sixteen','Seventeen','Eighteen','Nineteen'];
+const _tens=['','','Twenty','Thirty','Forty','Fifty','Sixty','Seventy','Eighty','Ninety'];
+
+function numToWords(n){
+  if(!n||n===0) return 'Zero';
+  function h(num){
+    if(num===0) return '';
+    if(num<20)  return _ones[num]+' ';
+    if(num<100) return _tens[Math.floor(num/10)]+(num%10?' '+_ones[num%10]:'')+' ';
+    return _ones[Math.floor(num/100)]+' Hundred '+h(num%100);
+  }
+  let rem = Math.abs(Math.floor(n));
+  let result='';
+  const crore = Math.floor(rem/10000000); rem %= 10000000;
+  const lakh  = Math.floor(rem/100000);   rem %= 100000;
+  const thou  = Math.floor(rem/1000);     rem %= 1000;
+  if(crore) result += h(crore)+'Crore ';
+  if(lakh)  result += h(lakh) +'Lakh ';
+  if(thou)  result += h(thou) +'Thousand ';
+  result += h(rem);
+  return result.trim();
+}
+function amtWords(amount){
+  /* amount is already rounded integer, so no paise */
+  const x = Math.abs(Math.round(amount));
+  return 'INR ' + numToWords(x) + ' Only';
+}
+
+/* calc row amount — rounded to whole number */
+function calcAmt(row){
+  const check = String(row['Field Check']||row['Check']||'').trim().toUpperCase();
+  const Trip   = parseFloat(row['Trip']||0)||0;
+  const qty   = parseFloat(row['Quantity']||0)||0;
+  const rate  = parseFloat(row['Rate']||0)||0;
+  const raw = check==='X' ? Trip*rate : qty*rate;
+  return Math.round(raw);   /* ← round each line item */
+}
+
+/* ══════════════════  MAIN GENERATOR  ══════════════════ */
+function generateInvoices(){
+  if(!xlData) return;
+
+  const required = ['Invoice No','Transporter'];
+  const keys = Object.keys(xlData[0]);
+  const missing = required.filter(c => !keys.includes(c));
+  if(missing.length){
+    const e = document.getElementById('err-msg');
+    e.textContent = 'Missing columns: '+missing.join(', ');
+    e.style.display = 'block'; return;
+  }
+
+  const groups = new Map();
+  xlData.forEach(row => {
+    const inv = String(row['Invoice No']||'').trim();
+    const pan = String(row['PAN No']||row['PAN number']||'').trim();
+    const key = inv+'|||'+pan;
+    if(!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(row);
+  });
+
+  const wrap = document.getElementById('pagesWrap');
+  wrap.innerHTML = '';
+  let count = 0;
+
+  groups.forEach(rows => {
+    const validRows = rows.filter(r => !isZero(r['Trip']));
+    const useRows = validRows.length ? validRows : rows;
+
+    const f = useRows[0];
+    const v = k => String(f[k]||'');
+
+    let taxableTotal = 0;
+    const items = useRows.map((row,i)=>{
+      const amount = calcAmt(row);   /* already rounded integer */
+      taxableTotal += amount;
+      const tripVal = parseFloat(row['Trip']||0)||0;
+      return {
+        sno    : i+1,
+        desc   : String(row['Description of Services']||row['Description']||''),
+        hsn    : String(row['HSN/SAC']||row['HSN SAC']||''),
+        station: String(row['Station']||''),
+        qty    : parseFloat(row['Quantity']||0)||0,
+        rate   : parseFloat(row['Rate']||0)||0,
+        Trip   : tripVal,
+        showTrip: !isZero(row['Trip']),
+        check  : String(row['Field Check']||row['Check']||'').trim().toUpperCase(),
+        amount 
+      };
+    });
+    /* taxableTotal is sum of rounded integers — already a whole number */
+
+    const gstRate  = '0';
+    const gstType  = '0';
+    const isIGST   = '0';
+    const gstAmt   = '0';
+    const grandTotal = '0';
+
+    let itemRowsHtml = '';
+    items.forEach(it => {
+      itemRowsHtml += `<tr>
+        <td class="c">${it.sno}</td>
+        <td style="white-space:pre-wrap">${nl2br(it.desc)}</td>
+        <td class="c">${esc(it.hsn)}</td>
+        <td class="c">${esc(it.station)}</td>
+        <td class="r">${fmtNum(it.qty)}</td>
+        <td class="r">${it.showTrip?fmtNum(it.Trip):''}</td>
+        <td class="r">${it.rate||''}</td>
+        <td class="r">${fmtAmt(it.amount)}</td>
+      </tr>`;
+    });
+
+    let gstRowsHtml = '';
+    if(isIGST){
+    } else {
+      const half=gstAmt/2, halfRate=gstRate/2;
+      gstRowsHtml = `
+      <tr>
+        <td colspan="7" style="text-align:right;font-weight:bold;font-size:8pt">CGST @${halfRate}%</td>
+        <td class="r b">${fmtAmt(half)}</td>
+      </tr>
+      <tr>
+        <td colspan="7" style="text-align:right;font-weight:bold;font-size:8pt">SGST @${halfRate}%</td>
+        <td class="r b">${fmtAmt(half)}</td>
+      </tr>`;
+    }
+
+    const panNo       = v('PAN No')||v('PAN number');
+    const vendorName  = v('Transporter')||v('transporter');
+    const vendorAddr  = v('Address');
+    const pinCode     = v('Pin Code')||v('PIN Code');
+    const contact     = v('Contact');
+    const gstin       = v('GSTIN')||v('GSTIN/UIN');
+    const stateName   = v('State Name');
+    const invoiceNo   = v('Invoice No')||v('invoice number');
+    const dated       = fmtDate(f['Dated']); 
+    const delivNote   = v('Delivery Note');
+    const refNo       = v('Reference No & Date')||v('Reference No. & Date.');
+    const buyerOrder  = v("Buyers Order No")||v("Buyer's Order No.");
+    const dispDocNo   = v('Dispatch Doc No')||v('Dispatch Doc No.');
+    const dispThrough = v('Dispatched Through')||v('Dispatched through');
+    const period      = v('Period');
+    const date        = v('Date');
+    const delNDate    = v('Delivery Note Date')||v('Delivery Note Date');
+    const dest        = v('Destination');
+    const consignee   = v('Consignee')||v('Consignee (Bill to)');
+    const consGSTIN   = v('Consignee GSTIN')||v('GSTIN/UIN');
+    const consState   = v('Consignee State')||v('State Name.1')||stateName;
+    const buyer       = v('Buyer')||v('Buyer (Bill to)');
+    const buyGSTIN    = v('Buyer GSTIN')||v('GSTIN/UIN.1');
+    const buyState    = v('Buyer State')||v('State Name.2')||stateName;
+    const acHolder    = v("Ac Holder Name")||v("A/c Holder's Name");
+    const bankName    = v('Bank Name');
+    const acNo        = v('Ac No')||v('A/c No.');
+    const branchIfs   = v('Branch IFS Code')||v('Branch & IFS Code');
+    const note        = v('Note');
+    const declaration = v('Declaration')||v('Declaratio');
+    const authSign    = v('Authorised Signatory');
+
+    const addrLine    = pinCode ? `${nl2br(vendorAddr)}<br>PIN CODE ${esc(pinCode)}` : nl2br(vendorAddr);
+
+    const page = document.createElement('div');
+    page.className = 'inv-page';
+    page.innerHTML = `
+<table class="inv-tbl" cellspacing="0" cellpadding="0">
+
+  <!-- ① TITLE -->
+  <tr><td colspan="5" class="td-title">&nbsp; &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;
+    &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; BILL OF SUPPLY</td>
+     <td colspan="2" style="text-align:right;vertical-align:bottom;padding:4px 5px;font-size:8pt" class="td-title">
+      <b>Original Copy</b>
+    </td>
+    </tr>
+
+  <!-- ③ VENDOR ADDRESS | INVOICE NO -->
+  <tr>
+    <td colspan="3" rowspan="3" style="vertical-align:top" class="td-vaddr" style="width:50%">
+      <span style="font-size:10pt;font-weight:bold">${esc(vendorName)}</span><br>
+      ${addrLine}<br>
+      Cont&minus;${esc(contact)}<br>
+      PAN: ${esc(panNo)}<br>
+      State Name : ${esc(stateName)}
+    </td>
+    <td colspan="2" style="width:25%;vertical-align:top">
+      <span class="lbl">Invoice No.</span><br>
+      <span style="font-size:10pt;font-weight:bold">${esc(invoiceNo)}</span>
+    </td>
+    <td colspan="2" style="width:25%;vertical-align:top">
+      <span class="lbl">Dated</span><br>
+      <span style="font-size:10pt;font-weight:bold">${esc(dated)}</span>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <span class="lbl">Delivery Note</span><br>
+      <span class="val">${esc(delivNote)}</span>
+    </td>
+    <td colspan="2" >
+      <span class="lbl">Mode/Terms of Payment</span>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+      <span class="lbl">Reference No. &amp; Date.</span><br>
+      <span class="val">${esc(refNo)}</span>
+    </td>
+    <td colspan="2">
+      <span class="lbl">Period</span><br>
+      <span class="val">${esc(period)}</span>
+    </td>
+  </tr>
+
+  <!-- ⑥ CONSIGNEE | DISPATCH INFO -->
+  <tr>
+    <td colspan="3" rowspan="3" style="vertical-align:top" class="td-vaddr" style="width:50%">
+      <div class="sec-hdr">Consignee (Ship to)</div>
+      ${nl2br(consignee)}<br>
+      GSTIN/UIN : ${esc(consGSTIN)}<br>
+      State Name : ${esc(consState)}
+    </td>
+    <td colspan="2" style="width:25%;vertical-align:top">
+      <span class="lbl">Buyer's Order No.</span><br>
+       <span class="val">${esc(buyerOrder)}</span>
+    </td>
+    <td colspan="2" style="width:25%;vertical-align:top">
+      <span class="lbl">Dated</span><br>
+      <span class="val">${esc(date)}</span>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+       <span class="lbl">Dispatch Doc No.</span>&nbsp;&nbsp;<br>
+       <span class="val">${esc(dispDocNo)}</span>
+    </td>
+    <td colspan="2" >
+      <span class="lbl">Delivery Note Date</span><br>
+      <span class="val">${esc(delNDate)}</span>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2">
+       <span class="lbl">Dispatched through</span><br>
+       <span class="val">${esc(dispThrough)}</span>
+    </td>
+    <td colspan="2">
+      <span class="lbl">Destination</span><br>
+      <span class="val">${esc(dest)}</span>
+    </td>
+  </tr>
+
+  <!-- ⑦ BUYER -->
+  <tr>
+    <td colspan="3" rowspan="2" style="vertical-align:top" class="td-vaddr" style="width:50%">
+      <div class="sec-hdr">Buyer (Bill to)</div>
+      ${nl2br(buyer)}<br>
+      GSTIN/UIN : ${esc(buyGSTIN)}<br>
+      State Name : ${esc(buyState)}
+    </td>
+    <td colspan="3">Terms of Delivery</td>
+  </tr>
+  <tr></tr>
+
+  <!-- ⑨ LINE ITEMS TABLE -->
+  <tr>
+    <td colspan="6" style="padding:0">
+      <table class="items-tbl" cellspacing="0" cellpadding="0">
+        <thead>
+          <tr>
+            <th style="width:4%">Sl<br>No.</th>
+            <th style="width:34%">Description of Services</th>
+            <th style="width:9%">HSN/SAC</th>
+            <th style="width:10%">Station</th>
+            <th style="width:8%">Quantity</th>
+            <th style="width:8%">Trip</th>
+            <th style="width:9%">Rate</th>            
+            <th style="width:12%">Amount</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${itemRowsHtml}
+          <tr style="height:14px">
+            <td colspan="8" style="border-left:none;border-right:none;border-top:none">&nbsp;</td>
+          </tr>
+          ${gstRowsHtml}
+        </tbody>
+      </table>
+    </td>
+  </tr>
+
+  <!-- ⑩ GRAND TOTAL -->
+  <tr>
+    <td colspan="5" style="text-align:right;font-weight:bold;font-size:9pt">
+      Total &nbsp; ₹
+    </td>
+    <td style="text-align:right;font-weight:bold;font-size:9pt">
+      ${fmtAmt(taxableTotal)}
+    </td>
+  </tr>
+
+  <!-- ⑪ AMOUNT IN WORDS -->
+  <tr>
+    <td colspan="4">
+      <span>Amount Chargeable (in words)</span><br>
+      <span class="amt-words lbl">${esc(amtWords(taxableTotal))}</span>
+    </td>
+    <td colspan="2" style="text-align:right;font-size:7.5pt;vertical-align:bottom">
+      E. &amp; O.E
+    </td>
+  </tr>
+
+  <!-- ⑭ BANK DETAILS | NOTE -->
+  <tr>
+    <td colspan="3" style="vertical-align:top;padding:4px 5px">
+      ${note ? `<div class="sec-hdr">Note</div><span style="font-size:7.5pt">${nl2br(note)}</span>` : '&nbsp;'}
+    </td>
+    <td colspan="3" style="vertical-align:top;padding:4px 5px">
+      <div class="sec-hdr">Company's Bank Details</div>
+      <b>A/c Holder's Name :</b> ${esc(acHolder)}<br>
+      <b>Bank Name :</b> ${esc(bankName)}<br>
+      <b>A/c No. :</b> ${esc(acNo)}<br>
+      <b>Branch &amp; IFS Code :</b> ${esc(branchIfs)}
+    </td>
+  </tr>
+
+  <!-- ⑮ SIGNATURE -->
+  <tr>
+    <td colspan="3" style="height:40px;vertical-align:bottom;padding:4px 5px;font-size:8pt">
+      <div class="sec-hdr">Declaration</div>
+      <span style="font-size:7.5pt">${nl2br(declaration)}</span>
+    </td>
+    <td colspan="3" style="text-align:right;vertical-align:bottom;padding:4px 5px;font-size:8pt">
+      for ${esc(vendorName)}<br><br><br><br>
+      <b>Authorised Signatory</b>
+    </td>
+  </tr>
+
+  <!-- ⑯ FOOTER -->
+  <tr class="cgi-row">
+    <td colspan="6">This is a Computer Generated Invoice</td>
+  </tr>
+
+</table>`;
+
+    wrap.appendChild(page);
+    count++;
+  });
+
+  document.getElementById('invCount').textContent =
+    `${count} Invoice${count!==1?'s':''} Generated`;
+  document.getElementById('upload-ui').style.display = 'none';
+  document.getElementById('output-ui').style.display = 'block';
+}
+
+function goBack(){
+  document.getElementById('output-ui').style.display = 'none';
+  document.getElementById('upload-ui').style.display = 'flex';
+  document.getElementById('pagesWrap').innerHTML = '';
+  document.getElementById('fileBadge').classList.remove('show');
+  document.getElementById('btnGen').classList.remove('show');
+  document.getElementById('fileInput').value = '';
+  xlData = null;
+}
+</script>
+</body>
+</html>
+
+
+
+
+
+
+
